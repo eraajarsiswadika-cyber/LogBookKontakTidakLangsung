@@ -1,0 +1,659 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Log Book Harian - Digital</title>
+  <style>
+    :root{
+      --card-bg: rgba(255,255,255,0.92);
+      --accent: #6C5CE7;
+      --muted: #657786;
+    }
+    /* full-page animated gradient background */
+    html,body{
+      height:100%;
+      margin:0;
+      font-family:Inter,system-ui,Segoe UI,Roboto,Arial,sans-serif;
+      background:linear-gradient(135deg,#f7f8ff 0%, #e6f3ff 50%, #fffaf0 100%);
+    }
+    .scene{
+      position:fixed;inset:0;pointer-events:none;overflow:hidden;z-index:0;
+    }
+    .blob{
+      position:absolute;filter:blur(40px);opacity:0.65;border-radius:50%;transform:translate(-50%,-50%);
+    }
+    .blob.b1{width:520px;height:520px;left:15%;top:10%;background:linear-gradient(45deg,#ffd1dc,#ffd6a5);}
+    .blob.b2{width:420px;height:420px;left:85%;top:30%;background:linear-gradient(45deg,#c6f6ff,#b8e1ff);}
+    .blob.b3{width:360px;height:360px;left:50%;top:85%;background:linear-gradient(45deg,#e9d5ff,#cfe9ff);}
+
+    .container{max-width:1000px;margin:32px auto;position:relative;z-index:2;padding:24px}
+    header{display:flex;align-items:center;gap:16px;margin-bottom:18px}
+    header h1{margin:0;font-size:20px;color:#222}
+    header p{margin:0;color:var(--muted);font-size:13px}
+
+    .grid{display:grid;grid-template-columns:1fr 420px;gap:18px}
+    @media(max-width:900px){.grid{grid-template-columns:1fr;}}
+
+    /* Left - entries */
+    .card{background:var(--card-bg);border-radius:14px;padding:16px;box-shadow:0 6px 18px rgba(45,55,72,0.08)}
+    .controls{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+    .controls input[type=search]{flex:1;padding:10px;border-radius:10px;border:1px solid #e6e9ee}
+    .controls button{padding:10px 12px;border-radius:10px;border:0;background:var(--accent);color:#fff;cursor:pointer}
+
+    .entry-list{display:flex;flex-direction:column;gap:10px;max-height:60vh;overflow:auto;padding-right:6px}
+    .entry{display:flex;gap:12px;align-items:flex-start;border-left:4px solid transparent;padding:10px;border-radius:8px}
+    .entry:hover{background:#fbfbff}
+    .meta{flex:1}
+    .entry h3{margin:0;font-size:15px}
+    .entry small{color:var(--muted)}
+    .thumbs{display:flex;gap:6px;margin-top:8px;flex-wrap:wrap}
+    .thumbs img{width:64px;height:64px;object-fit:cover;border-radius:6px;border:1px solid #eee}
+    .entry-actions{display:flex;gap:6px}
+    .ghost{background:transparent;border:1px solid #ddd;padding:6px 8px;border-radius:8px;cursor:pointer}
+
+    /* Right - form */
+    form .row{display:flex;gap:8px;margin-bottom:8px}
+    form input[type=text],form input[type=date],form textarea,form select{
+      width:100%;padding:10px;border-radius:8px;border:1px solid #e6e9ee
+    }
+    form textarea{min-height:120px;resize:vertical}
+    .file-list{margin-top:8px;display:flex;gap:8px;flex-wrap:wrap}
+    .file-item{display:flex;flex-direction:column;align-items:center;font-size:12px;background:#fff;padding:6px;border-radius:6px;border:1px solid #f0f0f5}
+    .file-item img{width:88px;height:64px;object-fit:cover;border-radius:6px}
+
+    footer{margin-top:12px;color:var(--muted);font-size:13px;text-align:center}
+
+    .empty{color:var(--muted);padding:18px;text-align:center}
+
+    /* small helpers */
+    .flex-between{display:flex;justify-content:space-between;align-items:center}
+  </style>
+</head>
+<body>
+  <div class="scene" aria-hidden="true">
+    <div class="blob b1"></div>
+    <div class="blob b2"></div>
+    <div class="blob b3"></div>
+  </div>
+
+  <div class="container">
+    <header>
+      <div>
+        <h1>Log Book Kontak Tidak Langsung</h1>
+        <p>Catat kontak, upload file & foto, data tersimpan otomatis di browser.</p>
+      </div>
+      <div style="margin-left:auto;text-align:right">
+        <small id="nowDate"></small>
+      </div>
+    </header>
+
+    <div class="grid">
+      <!-- Left: Entries -->
+      <section class="card">
+        <div class="flex-between">
+          <div style="display:flex;gap:8px;align-items:center">
+            <strong>Daftar Kontak</strong>
+            <small style="color:var(--muted)">(<span id="count">0</span>)</small>
+          </div>
+          <div>
+            <button type="button" onclick="clearAll()">Bersihkan semua</button>
+          </div>
+        </div>
+
+        <div class="controls" style="margin-top:12px">
+          <input type="search" id="q" placeholder="Cari nama, nomor kartu, HP, keluhan, diagnosa, atau deskripsi..." oninput="renderList()" />
+        </div>
+        
+        <div class="controls">
+          <select id="monthFilter" onchange="renderList()">
+            <option value="">Semua Bulan</option>
+          </select>
+       </div>
+
+       <div id="rekap" style="font-size:13px;color:#475569;margin-bottom:10px"></div>
+
+        <div id="list" class="entry-list">
+          <div class="empty">Belum ada kontak. Tambah kontak di kolom sebelah kanan.</div>
+        </div>
+      </section>
+
+      <!-- Right: Form -->
+      <aside class="card">
+        <form id="logForm" onsubmit="event.preventDefault();saveEntry();">
+          <div class="row">
+            <input type="date" id="date" required />
+          </div>
+          <div class="row">
+            <input type="text" id="namaPeserta" placeholder="Nama Peserta" />
+          </div>
+          <div class="row">
+            <input type="text" id="noKartu" placeholder="Nomor Kartu JKN/NIK" required />
+          </div>
+          <div class="row">
+            <input type="text" id="noTelp" placeholder="Nomor HP" required />
+          </div>
+          <div class="row">
+            <input type="text" id="keluhan" placeholder="Keluhan Peserta" />
+          </div>
+          <div class="row">
+            <input type="text" id="diagnosa" placeholder="Diagnosa" />
+          </div>
+          <textarea id="desc" placeholder="Deskripsi rencana tindak lanjut..."></textarea>
+          <div class="row">
+            <input type="text" id="pic" placeholder="Nama PIC / Petugas Entry" required />
+          </div>
+          <div style="margin-top:8px">
+            <label style="display:block;font-size:13px;margin-bottom:6px">Upload file / foto</label>
+            <input id="files"
+                   type="file"
+                   multiple
+                   accept="image/*"
+                   onchange="handlePreview(event)" />
+            <div id="preview" class="file-list" aria-live="polite"></div>
+          </div>
+
+          <div style="display:flex;gap:8px;margin-top:12px">
+            <button type="submit">Simpan</button>
+            <button type="button" class="ghost" onclick="resetForm()">Reset</button>
+          </div>
+          
+          <div style="margin-top:8px;font-size:12px;color:#b91c1c">
+            ⚠️ Maksimal ukuran file 2 MB per file. Data tidak dapat diedit kembali.
+          </div>
+          <div style="margin-top:12px;font-size:13px;color:var(--muted)">
+            Entries akan disimpan secara lokal di browser (indexedDB). Untuk backup, gunakan Export JSON/CSV.
+          </div>
+        </form>
+      </aside>
+    </div>
+    <footer>
+      Tim Penjaminan Manfaat KC Bojonegoro — Log Book Digital. Data tersimpan lokal pada perangkatmu.
+    </footer>
+  </div>
+<style>
+    .file-item{
+        display:block;
+    }
+
+    .month-group{
+      border:1px solid #e6e9ee;
+      border-radius:10px;
+      margin-bottom:10px;
+      background:#fafbff;
+    }
+
+    .month-header{
+      padding:10px 14px;
+      font-weight:600;
+      cursor:pointer;
+      display:flex;
+      justify-content:space-between;
+      align-items:center;
+      background:#f3f5ff;
+      border-radius:10px;
+    }
+
+    .month-header:hover{
+      background:#ecefff;
+    }
+
+    .month-body{
+      padding:10px;
+      display:none;
+    }
+
+    .month-body.active{
+      display:block;
+    }
+
+    .month-actions{
+      display:flex;
+      gap:6px;
+      font-size:12px;
+    }
+
+    .month-actions button{
+      padding:4px 8px;
+      border-radius:6px;
+      border:1px solid #ddd;
+      background:#fff;
+      cursor:pointer;
+    }
+</style>
+
+<script>
+/* helpers */
+const $ = (id)=>document.getElementById(id);
+const DB_NAME = 'LogBookDB';
+const DB_VERSION = 1;
+const STORE_NAME = 'entries';
+
+let db = null
+let entries = [];
+
+function openDB(){
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open(DB_NAME, DB_VERSION);
+
+    req.onupgradeneeded = e => {
+      const db = e.target.result;
+      if(!db.objectStoreNames.contains(STORE_NAME)){
+        db.createObjectStore(STORE_NAME, { keyPath: 'id'});
+      }
+    };
+
+    req.onsuccess = e => {
+      db = e.target.result;
+      resolve(db);
+    };
+
+    req.onerror = () => reject('Gagal membuka indexedDB');
+  });
+}
+
+
+async function init(){
+  $('nowDate').textContent = new Date().toLocaleString();
+  $('date').value = new Date().toISOString().slice(0,10);
+  await openDB();
+  await load();
+  $('files').addEventListener('change', handlePreview);
+}
+
+function handlePreview(e){
+  const list = $('preview');
+  list.innerHTML = '';
+
+  Array.from(e.target.files).forEach(file=>{
+    const el = document.createElement('div');
+    el.className = 'file-item';
+
+    if(file.type.startsWith('image/')){
+      const img = document.createElement('img');
+      img.src = URL.createObjectURL(file);
+      img.onload = () => URL.revokeObjectURL(img.src); // cleanup memory
+      el.appendChild(img);
+    } else {
+      const box = document.createElement('div');
+      box.textContent = 'FILE';
+      box.style.padding = '10px';
+      el.appendChild(box);
+    }
+
+    const name = document.createElement('div');
+    name.textContent = file.name;
+    name.style.marginTop = '6px';
+    name.style.wordBreak = 'break-word';
+    el.appendChild(name);
+
+    list.appendChild(el);
+  });
+}
+
+async function load(){
+  const tx = db.transaction(STORE_NAME, 'readonly');
+  const store = tx.objectStore(STORE_NAME);
+  const req = store.getAll();
+
+  req.onsuccess =() => {
+    entries = req.result || [];
+    entries.sort((a,b)=>b.created - a.created);
+    renderList();
+  };
+}
+
+function saveEntryToDB(entry){
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(STORE_NAME, 'readwrite');
+    const store = tx.objectStore(STORE_NAME);
+    store.put(entry);
+
+    tx.oncomplete = resolve;
+    tx.onerror = reject;
+  });
+}
+
+async function compressImage(file, maxSizeMB = 1, maxDim = 1600) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    const reader = new FileReader();
+
+    reader.onload = e => img.src = e.target.result;
+    reader.onerror = reject;
+
+    img.onload = () => {
+      let { width, height } = img;
+
+      // resize proporsional
+      if (width > maxDim || height > maxDim) {
+        if (width > height) {
+          height = Math.round(height * maxDim / width);
+          width = maxDim;
+        } else {
+          width = Math.round(width * maxDim / height);
+          height = maxDim;
+        }
+      }
+
+      const canvas = document.createElement('canvas');
+      canvas.width = width;
+      canvas.height = height;
+
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(img, 0, 0, width, height);
+
+      let quality = 0.7;
+      let dataUrl = canvas.toDataURL('image/jpeg', quality);
+
+      // ulangi kompresi jika masih > maxSizeMB
+      while (dataUrl.length / 1024 / 1024 > maxSizeMB && quality > 0.4) {
+        quality -= 0.05;
+        dataUrl = canvas.toDataURL('image/jpeg', quality);
+      }
+
+      resolve({
+        name: file.name.replace(/\.\w+$/, '.jpg'),
+        type: 'image/jpeg',
+        data: dataUrl
+      });
+    };
+
+    reader.readAsDataURL(file);
+  });
+}
+
+async function saveEntry(){
+  if(!$('date').value) {
+    alert('Tanggal wajib diisi');
+    return;
+  }
+
+  if(!$('noKartu').value.trim()){
+    alert('Nomor Kartu JKN / NIK wajib diisi');
+    $('noKartu').focus();
+    return;
+  }
+
+  if(!$('noTelp').value.trim()){
+    alert('Nomor HP wajib diisi');
+    return;
+  }
+
+  if(!$('pic').value.trim()){
+    alert('Nama PIC / Petugas entry wajib diisi');
+    $('pic').focus();
+    return;
+  }
+
+  const files=[];
+  for(const f of Array.from($('files').files)) {
+
+    //batas ukuran sebelum kompres
+    if (f.size > 2 * 1024 * 1024){ // 2 MB
+      alert(`File "${f.name}" terlalu besar (maks 2 MB)`);
+      return;
+    }
+  
+    if (f.type.startsWith('image/')) {
+      const compressed = await compressImage(f, 1); // target 1 MB
+      files.push(compressed);
+    } else {
+      alert('hanya file gambar yang diperbolehkan');
+      return;
+  }
+  }
+
+const now = new Date();
+
+entries.unshift({
+  id: 'id_' + Date.now(),
+  date: $('date').value,
+  time: now.toTimeString().slice(0,8),   // HH:MM:SS
+  timestamp: now.toISOString(),          // arsip lengkap
+  namaPeserta: $('namaPeserta').value.trim(),
+  noKartu: $('noKartu').value.trim(),
+  noTelp: $('noTelp').value.trim(),
+  keluhan: $('keluhan').value.trim(),
+  diagnosa: $('diagnosa').value.trim(),
+  desc: $('desc').value.trim(),
+  pic: $('pic').value.trim(),
+  files,
+  created: Date.now()
+});
+
+  await saveEntryToDB(entries[0]);
+  await load();
+  resetForm();
+}
+
+function monthKey(date){
+  const d = new Date(date);
+  return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}`;
+}
+
+function renderList(){
+  const q = $('q').value.toLowerCase();
+  const filterMonth = $('monthFilter').value;
+  const list = $('list');
+  const rekapBox = $('rekap');
+
+  list.innerHTML = '';
+  rekapBox.innerHTML = '';
+
+  if(!entries.length){
+    list.innerHTML='<div class="empty">Belum ada data.</div>';
+    $('count').textContent=0;
+    return;
+  }
+
+  // filter search + bulan
+  let filtered = entries.filter(e =>
+    Object.values(e).join(' ').toLowerCase().includes(q)
+  );
+
+  if(filterMonth){
+    filtered = filtered.filter(e=>monthKey(e.date)===filterMonth);
+  }
+
+  if(!filtered.length){
+    list.innerHTML='<div class="empty">Tidak ada data.</div>';
+    return;
+  }
+
+  // group per bulan
+  const groups={};
+  filtered.forEach(e=>{
+    const k=monthKey(e.date);
+    if(!groups[k]) groups[k]=[];
+    groups[k].push(e);
+  });
+
+  // 🔹 dropdown bulan
+  const select=$('monthFilter');
+  select.innerHTML='<option value="">Semua Bulan</option>';
+  Object.keys(groups).forEach(m=>{
+    const opt=document.createElement('option');
+    opt.value=m;
+    opt.textContent=m;
+    if(m===filterMonth) opt.selected=true;
+    select.appendChild(opt);
+  });
+
+  // 🔹 rekap
+  Object.entries(groups).forEach(([m,items])=>{
+    const r=document.createElement('div');
+    r.textContent=`${m} : ${items.length} kontak`;
+    rekapBox.appendChild(r);
+  });
+
+  // 🔹 render
+  Object.entries(groups).forEach(([month,items])=>{
+  const group=document.createElement('div');
+  group.className='month-group';
+
+  const header=document.createElement('div');
+  header.className='month-header';
+
+  const title=document.createElement('span');
+  title.textContent=`📁 ${month} (${items.length})`;
+
+  const btnCSV=document.createElement('button');
+  btnCSV.textContent='Export CSV';
+  btnCSV.onclick=(e)=>{
+    e.stopPropagation();
+    exportMonthCSV(month);
+  };
+
+  header.appendChild(title);
+  header.appendChild(btnCSV);
+
+  const body=document.createElement('div');
+  body.className='month-body active';
+  header.onclick=()=>body.classList.toggle('active');
+
+  items.forEach(e=>{
+    const wrap=document.createElement('div');
+    wrap.className='entry';
+
+    const meta=document.createElement('div');
+    meta.className='meta';
+    meta.innerHTML=`
+      <h3>${e.namaPeserta||'(Tanpa nama)'}</h3>
+      <small>${e.date} • ${e.time || '-'}</small>
+      <div>No. Kartu: ${e.noKartu||'-'}</div>
+      <div>No. HP: ${e.noTelp||'-'}</div>
+      <div>Keluhan: ${e.keluhan||'-'}</div>
+      <div>Diagnosa: ${e.diagnosa||'-'}</div>
+      <div style="margin-top:6px">${e.desc||''}</div>
+      <div><strong>PIC:</strong> ${e.pic || '-'}</div>
+    `;
+
+    if(e.files?.length){
+      const t=document.createElement('div');
+      t.className='thumbs';
+      e.files.forEach(f=>{
+        if(f.type.startsWith('image/')){
+          const img=document.createElement('img');
+          img.src=f.data;
+          t.appendChild(img);
+        }
+      });
+      meta.appendChild(t);
+    }
+
+    const act=document.createElement('div');
+    act.className='entry-actions';
+
+    const del=document.createElement('button');
+    del.className='ghost';
+    del.textContent='Hapus';
+    del.onclick=()=>{ if(confirm('Hapus?')) deleteEntry(e.id); };
+
+    act.appendChild(del);
+
+    wrap.appendChild(meta);
+    wrap.appendChild(act);
+    body.appendChild(wrap);
+  });
+
+  group.appendChild(header);
+  group.appendChild(body);
+  list.appendChild(group);
+});
+
+  $('count').textContent=entries.length;
+}
+
+function deleteEntry(id){
+  entries = entries.filter(e=>e.id !==id);
+  const tx = db.transaction(STORE_NAME, 'readwrite');
+  tx.objectStore(STORE_NAME).delete(id);
+  tx.oncomplete = renderList;
+}
+
+function resetForm(){
+  $('logForm').reset();
+  $('date').value=new Date().toISOString().slice(0,10);
+  $('preview').innerHTML='';
+}
+
+function clearAll(){
+  if(confirm('Kosongkan semua data?')){
+    entries = [];
+    const tx = db.transaction(STORE_NAME, 'readwrite');
+    const store = tx.objectStore(STORE_NAME);
+    store.clear();
+    tx.oncomplete = renderList;
+  }
+}
+
+function exportMonthCSV(month){
+  const rows = entries.filter(e => monthKey(e.date) === month);
+  if(!rows.length) return alert('Tidak ada data');
+
+  const header = [
+  'No',
+  'Tanggal',
+  'Waktu Entry',
+  'Bulan',
+  'Tahun',
+  'Nama Peserta',
+  'Nomor Kartu JKN / NIK',
+  'Nomor HP',
+  'Keluhan',
+  'Diagnosa',
+  'Deskripsi Tindak Lanjut',
+  'Nama PIC / Petugas Entry',
+  'Jumlah Lampiran'
+];
+
+  const csvRows = rows.map((e, i) => {
+  const d = new Date(e.date);
+  return [
+    i + 1,
+    e.date,
+    e.time || '',
+    d.toLocaleString('id-ID', { month: 'long' }),
+    d.getFullYear(),
+    clean(e.namaPeserta),
+    clean(e.noKartu),
+    clean(e.noTelp),
+    clean(e.keluhan),
+    clean(e.diagnosa),
+    clean(e.desc),
+    clean(e.pic),
+    e.files ? e.files.length : 0
+  ].join(',');
+});
+
+  const csv = [
+    header.join(','),
+    ...csvRows
+  ].join('\n');
+
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `LogBook_Kontak_Tidak_Langsung_${month}.csv`;
+  a.click();
+  URL.revokeObjectURL(a.href);
+}
+
+/* ================================
+   CSV CLEANER (FORMAT KANTOR)
+   - tanpa tanda kutip
+   - aman Excel
+   ================================ */
+function clean(v){
+  if(v === null || v === undefined) return '';
+  return String(v)
+    .replace(/\r?\n/g, ' ')   // hapus enter
+    .replace(/,/g, ' ')       // ganti koma (CSV aman)
+    .trim();
+}
+
+window.addEventListener('load', init);
+</script>
+</body>
+</html>
